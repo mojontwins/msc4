@@ -1,7 +1,14 @@
 # MSC 4
 
-The Mojon Script Compiler 4, for MK1 v3.2 and MK1v6. This repository is
-the only source of msc4: the engines include it as a git submodule.
+The Mojon Script Compiler 4, for MK1 (v3.1 to v5, v6) and MK2 v1. This
+repository is the only source of msc4. The engines have a copy of it, with
+the commit it is from in `UPSTREAM_COMMIT`, and don't change it on their own:
+changes are made here, and the copies follow.
+
+| Repository | Its copy | Brought up to date with |
+| --- | --- | --- |
+| [Churrera](https://github.com/mojontwins/Churrera) | `third_party/msc4` | `tools/third_party.py pull msc4` |
+| [mk1v3.100](https://github.com/mojontwins/mk1v3.100) | `msc4` | `src/utils/update-msc4.sh` / `.bat` |
 
 ## Building
 
@@ -87,14 +94,15 @@ and build msc4 again. `template=file` uses another template, without building.
 
 ## Testing
 
-`tests/compare.sh OLD NEW [scripts...]` compiles the scripts in every mode with
+`tests/compare.sh OLD NEW [scripts...]` (`compare.bat` on Windows) compiles the scripts in every mode with
 two builds of msc4 and says what is different. The engines that share this
 compiler rely on a change for one of them leaving the others' output as it was.
 
 ## The language
 
 `msc4.md` (Spanish) is the language as in MK1 v3.2. The MK1 v3.2
-repository has the full spec (`docs/msc4.md`, `docs/msc4-scripting.md`).
+repository has the full spec (`docs/msc4.md`, `docs/msc4-scripting.md`), and
+mk1v3.100's, the one with its additions (`docs/msc4.md`).
 
 ## MK1v6 additions
 
