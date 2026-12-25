@@ -98,8 +98,7 @@ and build msc4 again. `template=file` uses another template, without building.
 
 An interpreter in 6502 assembly (ca65), for MK1 Tostadera: `msc4c64.bas`. The
 language, the bytecode and the texts are v3.2's, as in ZX and CPC. MK1v6's
-commands and variables are errors, and so is writing to `TX`, `TY`, `TN`,
-`HOTSPOT` or `EN_N`. `banked` is not available. Its tests are in
+commands and variables are errors. `banked` is not available. Its tests are in
 MK1_Tostadera (`test/run.py`), which runs the interpreter in a C64.
 
 ## Testing
