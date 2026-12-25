@@ -11,7 +11,9 @@ With FreeBASIC 1.10.1:
 fbc msc4.bas mtparser.bas cmdlineparser.bas mt5bitEsc.bas
 ```
 
-The `.bi` files go with them. After rebuilding, copy the executable to the
+The `.bi` files and the other `.bas` go with them (`msc4.bas` includes
+`msc4v5.bas`, `msc4v3100.bas` and `msc4gb.bas`). The executable needs no other
+file: every interpreter is built into it. After rebuilding, copy the executable to the
 `utils/` of the games that use it and regenerate their interpreters and
 bytecode.
 
@@ -28,7 +30,8 @@ msc4 in=script.spt v=3 target=zx|cpc interpreter=msc4i.asm text=text.bin [option
 | --- | --- |
 | `in=` | The script, or several separated by commas (one shared interpreter, one bytecode file each) |
 | `v=3` | MK1 v3.2 |
-| `target=` | `zx` or `cpc` |
+| `v=3_100 output=c` | MK1 v3.100 (below) |
+| `target=` | `zx` or `cpc`; `gb`: the Game Boy (below) |
 | `rooms=` | Number of screens (the `ROOMS =` directive does the same) |
 | `text=` | The text pool for `TEXT BOX` / `DIALOG` |
 | `interpreter=` | The generated interpreter |
@@ -39,6 +42,54 @@ msc4 in=script.spt v=3 target=zx|cpc interpreter=msc4i.asm text=text.bin [option
 
 The interpreter is generated for each game: only the commands the scripts
 use get code.
+
+## MK1 v3.100
+
+```
+msc4 in=a.spt[,b.spt...] v=3_100 output=c rooms=N [options]
+```
+
+Its interpreter is part of the engine, in C (`src/dev/msc.h`), for every
+target. msc4 writes the bytecode (`a.spt.bin`), `msc-scripts.h` (the scripts
+and the texts as C arrays) and `msc-config.h` (what the interpreter needs).
+`msc4v3100.bas` has what is its own.
+
+| Option | What it does |
+| --- | --- |
+| `interpreter=`, `scripts=` | Other names for `msc-config.h` and `msc-scripts.h` |
+| `textwidth=N` | Lines of N characters, whatever `TEXT WIDTH` says |
+| `textres` | The texts only go to `text=`: a resource of the 128K |
+| `allopcodes` | Everything the interpreter has (to test it) |
+
+The language is v3.2's, plus:
+
+| | |
+| --- | --- |
+| Sections | `TIMER ZERO` (6), `TILE PUSHED` (7), `TILE DESTROYED` (9); any with `ON` before it |
+| Variables | `LEVEL`, `TIMER`, `MOVED_TILE`, `MOVED_X`, `MOVED_Y` |
+| Conditions | `IF PLAYER NEAR x, y` |
+| Commands | `WARP TO LEVEL l, n, x, y [, s]`, `SET FIRE ZONE`, `SET FIRE ZONE TILES`, `FLIPFLOP`, `REENTER`, `REDRAW`, `REPOSTN x, y`, `ENEMY n ON` / `OFF`, `SAFE x, y`, `MUSIC n`, `GAME ENDING` |
+
+Some have the names of MK1v6's but other opcodes; MK1v6's own are errors here.
+
+## The Game Boy: `v=3 target=gb`
+
+An interpreter in RGBDS assembly, from `targets/gb.tpl`. It has v3.2's
+commands: any other is an error. The template is built into the executable:
+after changing it,
+
+```
+fbc tools/tpl2bi.bas
+tools/tpl2bi targets/gb.tpl targets/gb.bi gb
+```
+
+and build msc4 again. `template=file` uses another template, without building.
+
+## Testing
+
+`tests/compare.sh OLD NEW [scripts...]` compiles the scripts in every mode with
+two builds of msc4 and says what is different. The engines that share this
+compiler rely on a change for one of them leaving the others' output as it was.
 
 ## The language
 
