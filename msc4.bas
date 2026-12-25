@@ -10,6 +10,7 @@ Const SPECCY = 0
 Const CPC = 1
 Const GB = 2
 Const C64 = 3
+Const ZX81 = 4
 
 Const ENTERING_INDEX_OFFSET = 16
 Const PRESS_FIRE_INDEX_OFFSET = 17
@@ -298,6 +299,9 @@ Sub parseScriptLine (linea As String)
 			' ON TIMER OFF header, and a variable anywhere else)
 			Dim As Integer sv = v31Variable (tokens (i))
 			If sv >= 0 Then tokens (i) = "$" & sv
+		ElseIf outT = ZX81 AndAlso Left (Ucase (tokens (i)), 6) = "MOVED_" AndAlso v3100Variable (tokens (i)) >= 0 Then
+			' MK1_81: MOVED_TILE, MOVED_X and MOVED_Y, as MK1 v3.100's
+			tokens (i) = "$" & v3100Variable (tokens (i))
 		ElseIf v3100 AndAlso v3100Variable (tokens (i)) >= 0 Then
 			tokens (i) = "$" & v3100Variable (tokens (i))
 		ElseIf Ucase(tokens(i)) = "NPANT" Or Ucase(tokens (i)) = "N_PANT" Then
@@ -576,6 +580,7 @@ End Function
 
 Function readOnlyFlag (n As Integer) As Integer
 	' v=3: writing to these would go to memory outside flags []
+	If outT = ZX81 And n >= &HF2 And n <= &HF4 Then Return -1		' MOVED_TILE, MOVED_X, MOVED_Y
 	Select Case n
 		' TX, TY, TN, HOTSPOT, EN_N, expressions
 		Case &HF8, &HF7, &HF6, &HF5, &HED, &HE8, &HE7, &HE6: Return -1
@@ -1723,7 +1728,7 @@ Sub processScript (fIn As Integer)
 		parseTokenizeString lcase (linea), tokens (), ",_()[]", "#"
 
 		' MK1 v3.100: "ON PLAYER KILLS ENEMY" is "PLAYER KILLS ENEMY"
-		If v3100 And tokens (0) = "on" Then shiftTokens 0
+		If (v3100 Or outT = ZX81) And tokens (0) = "on" Then shiftTokens 0
 		
 		If linea <> "" And tokens (0) <> "" Then
 			If debug Then 
@@ -1891,6 +1896,17 @@ Sub processScript (fIn As Integer)
 						If section = 6 Or section = 7 Or section = 9 Then section = -1
 						If section < 0 Then section = v3100Section ()
 						If section >= 0 Then sectUsed (section) = -1
+					End If
+
+					If outT = ZX81 Then
+						' MK1_81: v3.2's, and MK1 v3.100's TILE PUSHED
+						If section = 6 Or section = 7 Or section = 9 Then section = -1
+						If section < 0 Then section = v3100Section ()
+						If section = 6 Or section = 9 Then section = -1
+						If section < 0 Then
+							reportError ("Section not available in the ZX81 @ line " & curLineNo & ": " & linea)
+							cError = -1
+						End If
 					End If
 
 					If vmk2 Then
@@ -2572,11 +2588,12 @@ End Sub
 
 #include "msc4c64.bas"			' target=c64: the Commodore 64's interpreter
 #include "msc4gb.bas"			' target=gb: the Game Boy's interpreter
+#include "msc4zx81.bas"			' target=zx81: the ZX81's interpreter
 
 Sub usage
 	Print "usage:"
 	Print ""
-	Print "msc4.exe in=f1.spt[,f2.spt,...] v=3|3.1|4.X|4.5|4.6|4|5 target=cpc|zx|gb|c64 rooms=N [text=text.bin] [texts=texts.h] [textwidth=N]"
+	Print "msc4.exe in=f1.spt[,f2.spt,...] v=3|3.1|4.X|4.5|4.6|4|5 target=cpc|zx|gb|c64|zx81 rooms=N [text=text.bin] [texts=texts.h] [textwidth=N]"
 	Print "         [interpreter=msci.asm] [noindexed] [fastnpant] [jumptable]"
 	Print "         in is [a list of|the] input filename."
 	Print "           msc4 will generate a f.bin per input,"
@@ -2585,7 +2602,7 @@ Sub usage
 	Print "           a subset of the language with its own items; 4.X (or 4_X) is"
 	Print "           MK1 v4.x (4.0): v3.1's without its items, plus SWAP, RECHARGE;"
 	Print "           4.5 is v4.x's plus MK1 v4.5's sections, variables and commands"
-	Print "         target: is the target OM (zx or cpc; with v=3, gb: RGBDS assembly, c64: ca65 assembly)"
+	Print "         target: is the target OM (zx or cpc; with v=3, gb: RGBDS assembly, c64: ca65 assembly, zx81: msc.h for MK1_81)"
 	Print "         rooms: is the total of rooms in the map"
 	Print "         interpreter: for custom interpreter filename"
 	Print "         noindexed: if you are only using general sections (ANY, etc)"
@@ -2736,12 +2753,13 @@ End Select
 outT = SPECCY: If sclpGetValue("target") = "cpc" Then outT = CPC
 If sclpGetValue("target") = "gb" Then outT = GB
 If sclpGetValue("target") = "c64" Then outT = C64
+If sclpGetValue("target") = "zx81" Then outT = ZX81
 noIndexed = (sclpGetValue("noindexed") <> "")
 fastNPant = (sclpGetValue("fastnpant") <> "")
 jumptable = (sclpGetValue("jumptable") <> "")
 banked = (sclpGetValue("banked") <> "")
 If v31 And (jumptable Or banked) Then Print "**ERROR** jumptable and banked are not available in " & vName: End 1
-If (v3100 Or outT = GB Or outT = C64) And banked Then Print "**ERROR** banked is only for the ZX Spectrum's and the CPC's interpreter": End 1
+If (v3100 Or outT = GB Or outT = C64 Or outT = ZX81) And banked Then Print "**ERROR** banked is only for the ZX Spectrum's and the CPC's interpreter": End 1
 
 ' v=3_100 output=c: the interpreter is the engine's; msc-config.h and
 ' msc-scripts.h for it
@@ -2756,6 +2774,12 @@ ElseIf LCase (sclpGetValue ("output")) = "c" Then
 	Print "**ERROR** output=c needs v=3_100": End 1
 End If
 If outT = C64 And outV <> 3 Then Print "**ERROR** target=c64 needs v=3": End 1
+If outT = ZX81 Then
+	If outV <> 3 Or v31 Then Print "**ERROR** target=zx81 needs v=3": End 1
+	' There is no index: the interpreter has a table with the sections used
+	jumptable = -1: hdrSize = 0
+	If interpreterFn = "msci.asm" Then interpreterFn = "msc.h"
+End If
 If outT = GB And Not v3100 And outV <> 3 Then Print "**ERROR** target=gb needs v=3 (or v=3_100 output=c)": End 1
 
 allOpcodes = (sclpGetValue ("allopcodes") <> "")
@@ -2779,6 +2803,7 @@ i = 0: While i < 127 And fileIns(i) <> ""
 	curLineNo = 0
 	resetAliases 
 	maxPants = Val (sclpGetValue ("rooms"))
+	If outT = ZX81 And maxPants = 0 Then maxPants = (uBound (sectOffs) + 1 - ENTERING_INDEX_OFFSET) \ 2	' It needs no more
 
 	fIn = FreeFile
 	Open fileIns(i) For Input As #fIn
@@ -2863,6 +2888,19 @@ End If
 		fOut = FreeFile
 		Open interpreterFn For Output As #fOut
 		writeInterpreterC64 fOut
+		Close #fOut
+		Print "DONE!"
+		End 0
+	End If
+
+
+	If outT = ZX81 Then
+		z81Check i
+		If errorCount > 0 Then Print "*** " & errorCount & " ERROR(S) FOUND! Not writing the interpreter. ***": End 1
+		Print "Writing interpreter"
+		fOut = FreeFile
+		Open interpreterFn For Output As #fOut
+		writeInterpreterZX81 fOut
 		Close #fOut
 		Print "DONE!"
 		End 0
