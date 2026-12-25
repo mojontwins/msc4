@@ -9,6 +9,7 @@ changes are made here, and the copies follow.
 | --- | --- | --- |
 | [Churrera](https://github.com/mojontwins/Churrera) | `third_party/msc4` | `tools/third_party.py pull msc4` |
 | [mk1v3.100](https://github.com/mojontwins/mk1v3.100) | `msc4` | `src/utils/update-msc4.sh` / `.bat` |
+| [MK1v32](https://github.com/mojontwins/MK1v32) | none: only `msc4.exe`, in each game's `utils` | `env/update-msc4.sh` / `.bat` (gets this repository, builds it and copies the executable) |
 
 ## Building
 
