@@ -8,6 +8,7 @@
 
 Const SPECCY = 0
 Const CPC = 1
+Const GB = 2
 
 Const ENTERING_INDEX_OFFSET = 16
 Const PRESS_FIRE_INDEX_OFFSET = 17
@@ -71,6 +72,28 @@ Dim Shared As Integer fastNPant
 Dim Shared As Integer jumptable
 Dim Shared As Integer banked
 Dim Shared As Integer maxFlags = 0
+
+' MK1 v3.100 (v=3_100 output=c): msc4v3100.bas
+Const IDX_ROOMS = 15					' A free entry of the index: the number of screens
+Dim Shared As Integer v3100 = 0
+Dim Shared As Integer SV (255)			' Special variables used ($n): MSC_RV_xx, MSC_LV_xx
+Dim Shared As Integer maxFlag = -1		' The highest flag used
+Dim Shared As Integer sectUsed (15)
+Dim Shared As Integer roomSectionsUsed
+Dim Shared As Integer maxScriptSize
+Dim Shared As Integer maxTextLen		' The longest text: decoded...
+Dim Shared As Integer maxTextEnc		' ... and encoded
+Dim Shared As Integer textRes			' textres: the texts are a resource
+Dim Shared As Integer forcedTextWidth	' textwidth=N: instead of what TEXT WIDTH says
+Dim Shared As String scriptsFn			' scripts=: msc-scripts.h
+Dim Shared As Integer fScripts
+Dim Shared As Integer allOpcodes		' allopcodes: a full interpreter (debug)
+Declare Function v3100CheckCond (opcode As Integer) As Integer
+Declare Function v3100CheckAction (opcode As Integer) As Integer
+Declare Function v3100Variable (nm As String) As Integer
+Declare Function v3100Section () As Integer
+Declare Sub markFlagUse (inner As String)
+Declare Function v3100Command (cmd As String, scmd As String, ByRef code As String) As Integer
 
 Dim Shared As Integer itemSlot
 Dim Shared As Integer itemEmpty = 0
@@ -271,6 +294,8 @@ Sub parseScriptLine (linea As String)
 			' ON TIMER OFF header, and a variable anywhere else)
 			Dim As Integer sv = v31Variable (tokens (i))
 			If sv >= 0 Then tokens (i) = "$" & sv
+		ElseIf v3100 AndAlso v3100Variable (tokens (i)) >= 0 Then
+			tokens (i) = "$" & v3100Variable (tokens (i))
 		ElseIf Ucase(tokens(i)) = "NPANT" Or Ucase(tokens (i)) = "N_PANT" Then
 			tokens (i) = "$254"
 		ElseIf Ucase(tokens (i)) = "PX" Then 
@@ -309,10 +334,10 @@ Sub parseScriptLine (linea As String)
 			tokens (i) = "$233"
 		ElseIf Ucase(tokens(i)) = "LEVEL" And Not (i > 0 AndAlso (LCase (tokens (i - 1)) = "to" Or LCase (tokens (i - 1)) = "entering")) Then
 			tokens (i) = "$229"
-		ElseIf Ucase(tokens(i)) = "SLOT_SELECTED" Then
+		ElseIf Ucase(tokens(i)) = "SLOT_SELECTED" And Not v3100 Then
 			' MK1v6 ENABLE_ITEMSET: the selected slot (read and write)
 			tokens (i) = "$227"
-		ElseIf Ucase(tokens(i)) = "ITEM_SELECTED" Then
+		ElseIf Ucase(tokens(i)) = "ITEM_SELECTED" And Not v3100 Then
 			' MK1v6 ENABLE_ITEMSET: the item in the selected slot (read only)
 			tokens (i) = "$226"
 		ElseIf Ucase(tokens(i)) = "TIMER" And (tokens (i + 1) = "=" Or (i > 0 AndAlso LCase (tokens (i - 1)) <> "set" AndAlso LCase (tokens (i - 1)) <> "on")) Then
@@ -470,7 +495,8 @@ Sub writeAssemblyString (fOut As Integer, s As String)
 			Else 
 				Print #fOut, ""
 			End If
-		ElseIf Left (tokens (i), 1) = "." Or Left (tokens (i), 1) = ";" Then
+		ElseIf Left (tokens (i), 1) = "." Or Left (tokens (i), 1) = ";" Or (outT = GB And Right (tokens (i), 1) = ":" And InStr (tokens (i), " ") = 0) Then
+			' (RGBDS's labels, "name:", also at column 0)
 			If fOut = 0 Then
 				Print tokens (i) 
 			Else 
@@ -508,6 +534,11 @@ Function getTextOffset (text As String) As String
 
 	' encode this text
 	encodedText = encode5BitEsc (text, textWidth)
+
+	' (for v3.100's interpreter's buffers: the characters, the line breaks and
+	' the end)
+	If Len (encodedText) > maxTextEnc Then maxTextEnc = Len (encodedText)
+	If Len (text) + Len (text) \ textWidth + 2 > maxTextLen Then maxTextLen = Len (text) + Len (text) \ textWidth + 2
 
 	' return offset
 	offset = -1
@@ -558,13 +589,13 @@ Function pVal (expresion As String) As String
 			result = Chr (&HFF) & Chr (&HE6) & getTextOffset (decodeSpaces (subTokens (1))) & _
 				getTextOffset (decodeSpaces (subTokens (2))) & _
 				getTextOffset (decodeSpaces (subTokens (3)))
-			RV (&HE6) = -1
+			RV (&HE6) = -1: SV (&HE6) = -1
 		ElseIf subTokens (0) = "TILE" Then  
 			result = Chr (&HFF) & Chr (&HE8) & pVal(subTokens (1)) & pVal (subTokens (2))
-			RV (&HE8) = -1
+			RV (&HE8) = -1: SV (&HE8) = -1
 		ElseIf subTokens (0) = "BEH" Then 
 			result = Chr (&HFF) & Chr (&HE7) & pVal(subTokens (1)) & pVal (subTokens (2))
-			RV (&HE7) = -1
+			RV (&HE7) = -1: SV (&HE7) = -1
 		Else 
 			reportError ("Wrong expresion @ " & curLineNo)
 			Return Chr (0)
@@ -578,6 +609,7 @@ Function pVal (expresion As String) As String
 			reportError ("Bad flag reference '" & expresion & "' @ " & curLineNo)
 			Return Chr (0)
 		End If
+		markFlagUse Right (expresion, Len (expresion) - 1)
 		Return Chr (&HFF) & pVal (Right (expresion, Len (expresion) - 1)) 
 	Else
 		If Len (expresion) = 0 Then
@@ -620,6 +652,7 @@ Function lVal (expresion As String) As String
 			reportError ("Bad flag reference '" & expresion & "' @ " & curLineNo)
 			Return Chr (0)
 		End If
+		markFlagUse Right (expresion, Len (expresion) - 1)
 		value = lValR (Right (expresion, Len (expresion) - 1))
 		If v31 And Len (value) = 1 AndAlso v31ReadOnly (Asc (value)) Then
 			reportError ("That value can only be read in " & vName & " @ line " & curLineNo & ": " & curLine)
@@ -724,6 +757,7 @@ End Function
 Function buildCond (bytecode As String) As String
 	If Len (bytecode) >= 1 Then
 		If v31 Then If Not v31CheckCond (Asc (Left (bytecode, 1))) Then Return ""
+		If v3100 Then If Not v3100CheckCond (Asc (Left (bytecode, 1))) Then Return ""
 		CU (Asc (Left (bytecode, 1))) = -1
 	End If
 
@@ -734,6 +768,7 @@ End Function
 Function buildAction (bytecode As String) As String
 	If Len (bytecode) >= 1 Then
 		If v31 Then If Not v31CheckAction (Asc (Left (bytecode, 1))) Then Return ""
+		If v3100 Then If Not v3100CheckAction (Asc (Left (bytecode, 1))) Then Return ""
 		AU (Asc (Left (bytecode, 1))) = -1
 	End If
 
@@ -743,6 +778,9 @@ End Function
 Sub syntaxError 
 	reportError ("Syntax error at line " & curLineNo)
 End Sub
+
+Declare Function startsWith (haysTack () As String, spec As String) As Integer
+#include "msc4v3100.bas"		' v=3_100: MK1 v3.100
 
 Function processIf (linea As String) As String
 	Dim As String code = ""
@@ -844,6 +882,12 @@ Function processIf (linea As String) As String
 						' $26
 						code = buildCond (Chr (&H26))
 
+					Case "near"
+						' MK1 v3.100: IF PLAYER NEAR X, Y: 15 pixels or less from
+						' (X * 16, Y * 16)
+						' $27 X Y
+						If v3100 Then code = buildCond (Chr (&H27) & pVal (tokens (3)) & pVal (tokens (4)))
+
 					Case "has", "hasnt"
 						' MK1 v3.1 items (not v3.2 / v6 ones)
 						' IF PLAYER HAS ITEM n: $48 N; IF PLAYER HASNT ITEM n: $49 N
@@ -898,6 +942,9 @@ Function processCommand (linea As String) As String
 		reportError (UCase (cmd) & " needs a value @ line " & curLineNo & ": " & linea)
 		Return ""
 	End If
+
+	' MK1 v3.100: its own commands first (some are called as MK1v6's)
+	If v3100 Then If v3100Command (cmd, scmd, code) Then cmd = "": scmd = ""
 
 	Select Case cmd
 		Case "inc"
@@ -1407,8 +1454,8 @@ Function processCurrentSection (fIn As Integer) As String
 				End If
 			End If
 
-		ElseIf v31 And state = 2 And Len (lineaLc) > 5 And Left (lineaLc, 5) = "menu " Then
-			reportError ("Not available in MK1 v3.1 @ line " & curLineNo & ": " & linea)
+		ElseIf (v31 Or v3100) And state = 2 And Len (lineaLc) > 5 And Left (lineaLc, 5) = "menu " Then
+			reportError ("Not available in " & IIf (v3100, "MK1 v3.100", "MK1 v3.1") & " @ line " & curLineNo & ": " & linea)
 
 		ElseIf state = 2 And Len (lineaLc) > 5 And Left (lineaLc, 5) = "menu " Then
 			' MENU $f: the option chosen goes to flag f (255 if cancelled)
@@ -1441,6 +1488,12 @@ Function processCurrentSection (fIn As Integer) As String
 				' New: Only add &HFF if last commaand was NOT a terminator
 				If Not lastCommandWasTerminator Then
 					clausule = clausule & Chr (&HFF)
+				End If
+
+				' (its length is a byte, and 0xFF is the end of the section)
+				If Len (clausule) + 1 >= 255 Then
+					reportError ("Clause too long (" & Len (clausule) & " bytes) @ line " & curLineNo)
+					wrong = -1
 				End If
 
 				' Write current clausule
@@ -1640,6 +1693,9 @@ Sub processScript (fIn As Integer)
 	While Not Eof (fIn) 
 		linea = readNewLine (fIn)
 		parseTokenizeString lcase (linea), tokens (), ",_()[]", "#"
+
+		' MK1 v3.100: "ON PLAYER KILLS ENEMY" is "PLAYER KILLS ENEMY"
+		If v3100 And tokens (0) = "on" Then shiftTokens 0
 		
 		If linea <> "" And tokens (0) <> "" Then
 			If debug Then 
@@ -1671,7 +1727,11 @@ Sub processScript (fIn As Integer)
 					aliases (Val (tokens (3))) = lCase (tokens (1))
 					If debug Then Print "Set alias %" & tokens (1) & " for flag $" & tokens (3)
 				Else
-					Print "Wrong alias definition at " & curLineNo
+					If v31 Then
+						Print "Wrong alias definition at " & curLineNo
+					Else
+						reportError ("Wrong alias definition at line " & curLineNo)
+					End If
 				End If
 
 			ElseIf tokens(0) = "noindexed" Then 
@@ -1695,7 +1755,7 @@ Sub processScript (fIn As Integer)
 
 			ElseIf startsWith (tokens (), "text width") And tokens (2) = "=" And isNumber (tokens (3)) Then 
 				If debug Then Print "Text width set to " & Val (tokens (3))
-				textWidth = Val (tokens (3))
+				If forcedTextWidth = 0 Then textWidth = Val (tokens (3))
 
 			ElseIf startsWith (tokens (), "define text") And v46 Then
 				' MK1 v4.6: DEFINE TEXT NAME "TEXT": a text of the pool with a
@@ -1739,6 +1799,7 @@ Sub processScript (fIn As Integer)
 						listToken = 4
 						sectOffset = fireOff
 					End If
+					roomSectionsUsed = -1
 
 					' Now adjust. 
 					' Enter is ENTERING_INDEX_OFFSET + N * 2
@@ -1794,6 +1855,13 @@ Sub processScript (fIn As Integer)
 
 					End If
 
+					If v3100 Then
+						' MK1 v3.100: v=3's, and its own in MK1v6's places
+						If section = 6 Or section = 7 Or section = 9 Then section = -1
+						If section < 0 Then section = v3100Section ()
+						If section >= 0 Then sectUsed (section) = -1
+					End If
+
 					If vmk2 Then
 						' MK2 v1: ENTERING GAME (0), ENTERING ANY (1), PRESS FIRE AT
 						' ANY (2), PLAYER KILLS ENEMY (4), ON TIMER OFF (6)
@@ -1835,7 +1903,11 @@ Sub processScript (fIn As Integer)
 						If debug Then Print "Adding " & sectBinIdx & " @ sect " & section
 						sectOffs (section) = sectBinIdx
 					Else
-						Print "Wrong section at " & curLineNo
+						If v31 Then
+							Print "Wrong section at " & curLineNo
+						Else
+							reportError ("Wrong section at line " & curLineNo)
+						End If
 						cError = -1
 					End If
 
@@ -1877,12 +1949,25 @@ Sub processScript (fIn As Integer)
 		indexSize = hdrSize + maxPants * 2
 	End If
 
+	' Sections of screens the index doesn't have would be lost
+	If Not v31 And Not jumptable Then
+		For i = indexSize To uBound (sectOffs)
+			If sectOffs (i) >= 0 Then
+				reportError ("section for screen " & ((i - hdrSize) \ 2) & " but ROOMS = " & maxPants)
+				sectOffs (i) = -1
+			End If
+		Next i
+	End If
+
 	For i = 0 To indexSize - 1
 		If sectOffs (i) < 0 Then 
 			sectOffs (i) = 0 
 		Else 
 			sectOffs (i) = sectOffs (i) + indexSize * 2
 		End If
+		' (v3.100: the number of screens, so the interpreter doesn't read past
+		' the index)
+		If v3100 And i = IDX_ROOMS Then sectOffs (i) = maxPants
 		WriteToMainBin sectOffs (i) Mod 256
 		WriteToMainBin sectOffs (i) \ 256
 	Next i 
@@ -1913,6 +1998,8 @@ Sub writeScript (fName As String)
 
 	Print "Wrote " & mainBinIdx & " bytes to " & fName
 	Close fOut
+
+	If mainBinIdx > maxScriptSize Then maxScriptSize = mainBinIdx
 End Sub
 
 Sub writeTexts (fName As String)
@@ -2452,10 +2539,12 @@ Sub writeGrammar (fName As String)
 	Close #f
 End Sub
 
+#include "msc4gb.bas"			' target=gb: the Game Boy's interpreter
+
 Sub usage
 	Print "usage:"
 	Print ""
-	Print "msc4.exe in=f1.spt[,f2.spt,...] v=3|3.1|4.X|4.5|4.6|4|5 target=cpc|zx rooms=N [text=text.bin] [texts=texts.h] [textwidth=N]"
+	Print "msc4.exe in=f1.spt[,f2.spt,...] v=3|3.1|4.X|4.5|4.6|4|5 target=cpc|zx|gb rooms=N [text=text.bin] [texts=texts.h] [textwidth=N]"
 	Print "         [interpreter=msci.asm] [noindexed] [fastnpant] [jumptable]"
 	Print "         in is [a list of|the] input filename."
 	Print "           msc4 will generate a f.bin per input,"
@@ -2464,12 +2553,22 @@ Sub usage
 	Print "           a subset of the language with its own items; 4.X (or 4_X) is"
 	Print "           MK1 v4.x (4.0): v3.1's without its items, plus SWAP, RECHARGE;"
 	Print "           4.5 is v4.x's plus MK1 v4.5's sections, variables and commands"
-	Print "         target: is the target OM (zx or cpc)"
+	Print "         target: is the target OM (zx or cpc; with v=3, gb: RGBDS assembly)"
 	Print "         rooms: is the total of rooms in the map"
 	Print "         interpreter: for custom interpreter filename"
 	Print "         noindexed: if you are only using general sections (ANY, etc)"
 	Print "         fastnpant: generates a (faster) special opcode for IF NPANT"
 	Print "         jumptable: code based jump table rather than index"
+	Print ""
+	Print "msc4.exe in=f1.spt[,f2.spt,...] v=3_100 output=c [rooms=N]"
+	Print "         [interpreter=msc-config.h] [scripts=msc-scripts.h] [text=text.bin] [textres]"
+	Print "         [textwidth=N]"
+	Print "         MK1 v3.100: the interpreter is the engine's src/dev/msc.h, in C. msc4"
+	Print "         writes f.spt.bin per input, msc-config.h (what the interpreter needs)"
+	Print "         and msc-scripts.h (the bytecode and the texts, as C arrays)."
+	Print "         textres: the texts only go to text= (a 128K resource)."
+	Print "         textwidth: lines of N characters, whatever TEXT WIDTH says (for"
+	Print "         example, narrower for the Game Boy)."
 	Print ""
 	Print "msc4.exe in=script.spt v=5.X rooms=N [rampage]"
 	Print "         MTE MK1 v5 (La Churrera): msc3_mk1's language; writes scripts.bin,"
@@ -2498,7 +2597,7 @@ Dim As String fileIns(127)
 Dim As String fileText
 Dim As Integer isEntering, room
 
-Print "msc v4.9.20261225 ~ ";
+Print "msc v4.10.20261225 ~ ";
 
 sclpParseAttrs
 
@@ -2552,6 +2651,8 @@ If sclpGetValue ("grammar") <> "" Then
 	End Select
 End If
 
+' (v=3_100 output=c is for every target)
+If sclpGetValue ("v") = "3_100" Or sclpGetValue ("v") = "3.100" Then mandatory (2) = "v"
 If Not sclpCheck (mandatory ()) Then usage: End 
 
 debug = (sclpGetValue ("debug") <> "")
@@ -2594,15 +2695,39 @@ Select Case LCase (sclpGetValue ("v"))
 		' rampage: the bytecode in RAM page SCRIPT_PAGE (the ZX 128K)
 		mk2Rampage = (sclpGetValue ("rampage") <> "")
 		Print "(MK2 v1) ";
+	Case "3_100", "3.100"
+		v3100 = -1: outV = 3100
+		Print "(MK1 v3.100) ";
 	Case Else
 		outV = Val(sclpGetValue("v"))
 End Select
 outT = SPECCY: If sclpGetValue("target") = "cpc" Then outT = CPC
+If sclpGetValue("target") = "gb" Then outT = GB
 noIndexed = (sclpGetValue("noindexed") <> "")
 fastNPant = (sclpGetValue("fastnpant") <> "")
 jumptable = (sclpGetValue("jumptable") <> "")
 banked = (sclpGetValue("banked") <> "")
 If v31 And (jumptable Or banked) Then Print "**ERROR** jumptable and banked are not available in " & vName: End 1
+If (v3100 Or outT = GB) And banked Then Print "**ERROR** banked is only for the ZX Spectrum's and the CPC's interpreter": End 1
+
+' v=3_100 output=c: the interpreter is the engine's; msc-config.h and
+' msc-scripts.h for it
+If v3100 Then
+	If LCase (sclpGetValue ("output")) <> "c" Then Print "**ERROR** v=3_100 needs output=c": End 1
+	If jumptable Then Print "**ERROR** jumptable makes no sense with output=c": End 1
+	If interpreterFn = "msci.asm" Then interpreterFn = "msc-config.h"
+	scriptsFn = sclpGetValue ("scripts")
+	If scriptsFn = "" Then scriptsFn = "msc-scripts.h"
+	openCScripts
+ElseIf LCase (sclpGetValue ("output")) = "c" Then
+	Print "**ERROR** output=c needs v=3_100": End 1
+End If
+If outT = GB And Not v3100 And outV <> 3 Then Print "**ERROR** target=gb needs v=3 (or v=3_100 output=c)": End 1
+
+allOpcodes = (sclpGetValue ("allopcodes") <> "")
+If allOpcodes And Not v3100 And outT <> GB Then Print "**ERROR** allopcodes needs target=gb or output=c": End 1
+textRes = (sclpGetValue ("textres") <> "")
+If textRes And Not v3100 Then Print "**ERROR** textres needs v=3_100 output=c": End 1
 If sclpGetValue ("flags") <> "" Then maxFlags = Val (sclpGetValue ("flags"))
 
 fileText = sclpGetValue ("text")
@@ -2613,6 +2738,8 @@ lastTextOffset = 0
 textPoolIndex = 0
 textWidth = 24
 If sclpGetValue ("textwidth") <> "" Then textWidth = Val (sclpGetValue ("textwidth"))
+' (v3.100: it wins over the scripts' TEXT WIDTH)
+If v3100 And Val (sclpGetValue ("textwidth")) > 0 Then forcedTextWidth = textWidth
 
 i = 0: While i < 127 And fileIns(i) <> ""
 	curLineNo = 0
@@ -2626,7 +2753,8 @@ i = 0: While i < 127 And fileIns(i) <> ""
 	Close #fIn
 
 		If errorCount = 0 Then
-	writeScript fileIns(i) & ".bin"
+			writeScript fileIns(i) & ".bin"
+			If v3100 Then writeCScript fScripts, fileIns (i)
 		Else
 			Print "NOT writing " & fileIns(i) & ".bin because of errors"
 		End If
@@ -2655,6 +2783,7 @@ End If
 
 	If errorCount > 0 Then
 		Print "*** " & errorCount & " ERROR(S) FOUND! Not writing the interpreter. ***"
+		If v3100 Then Close #fScripts: Kill scriptsFn
 		End 1
 	End If
 
@@ -2663,6 +2792,32 @@ End If
 		' interpreter (only the opcodes the script uses)
 		If interpreterFn = "msci.asm" Then interpreterFn = "msc.h"
 		writeV31Interpreter interpreterFn
+		End 0
+	End If
+
+	If v3100 Then
+		' MK1 v3.100: the interpreter is the engine's
+		closeCScripts fileIns (), i
+		Print "DONE!"
+		End 0
+	End If
+
+	If outT = GB Then
+		tplLoad
+		tplCheckOpcodes
+		If errorCount > 0 Then Print "*** " & errorCount & " ERROR(S) FOUND! Not writing the interpreter. ***": End 1
+		If allOpcodes Then
+			' (debug: every opcode the template has)
+			For i = 0 To 255
+				AU (i) = -1: CU (i) = -1: LV (i) = -1: RV (i) = -1
+			Next i
+		End If
+		Print "Writing interpreter"
+		fOut = FreeFile
+		Open interpreterFn For Output As #fOut
+		generateInterpreter fOut
+		Close #fOut
+		Print "DONE!"
 		End 0
 	End If
 
