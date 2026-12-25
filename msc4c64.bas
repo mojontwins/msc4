@@ -16,7 +16,7 @@
 ' flagRead, not RV, says which special flags are read: RV has plain numbers too.
 
 ' What this interpreter doesn't have (MK1v6's commands and variables) would be
-' skipped: better an error. The same with writing to what can only be read.
+' skipped: better an error.
 Sub c64Check ()
 	Dim As Integer i
 	For i = 0 To 255
@@ -37,14 +37,6 @@ Sub c64Check ()
 		If flagRead (i) Or LV (i) Then reportError ("the C64's interpreter doesn't have special variable 0x" & Hex (i, 2))
 	Next i
 End Sub
-
-Function c64ReadOnly (n As Integer) As Integer
-	Select Case n
-		' TX, TY, TN, HOTSPOT, EN_N, expressions
-		Case &HF8, &HF7, &HF6, &HF5, &HED, &HE8, &HE7, &HE6: Return -1
-	End Select
-	Return 0
-End Function
 
 Sub c64Dispatch (fOut As Integer, used () As Integer, prefix As String)
 	Dim As Integer i

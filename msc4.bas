@@ -96,7 +96,7 @@ Declare Function v3100CheckAction (opcode As Integer) As Integer
 Declare Function v3100Variable (nm As String) As Integer
 Declare Function v3100Section () As Integer
 Declare Sub markFlagUse (inner As String)
-Declare Function c64ReadOnly (n As Integer) As Integer
+Declare Function readOnlyFlag (n As Integer) As Integer
 Declare Function v3100Command (cmd As String, scmd As String, ByRef code As String) As Integer
 
 Dim Shared As Integer itemSlot
@@ -574,6 +574,15 @@ Function getTextOffset (text As String) As String
 
 End Function
 
+Function readOnlyFlag (n As Integer) As Integer
+	' v=3: writing to these would go to memory outside flags []
+	Select Case n
+		' TX, TY, TN, HOTSPOT, EN_N, expressions
+		Case &HF8, &HF7, &HF6, &HF5, &HED, &HE8, &HE7, &HE6: Return -1
+	End Select
+	Return 0
+End Function
+
 Function hasAt (code As String) As Integer
 	' Is there a TILE AT or a BEH AT in this bytecode?
 	Return InStr (code, Chr (&HFF) & Chr (&HE8)) > 0 Or InStr (code, Chr (&HFF) & Chr (&HE7)) > 0
@@ -669,7 +678,7 @@ Function lVal (expresion As String) As String
 		If v31 And Len (value) = 1 AndAlso v31ReadOnly (Asc (value)) Then
 			reportError ("That value can only be read in " & vName & " @ line " & curLineNo & ": " & curLine)
 		End If
-		If outT = C64 And Len (value) = 1 AndAlso c64ReadOnly (Asc (value)) Then
+		If outV = 3 And Not v31 And Len (value) = 1 AndAlso readOnlyFlag (Asc (value)) Then
 			reportError ("Can't write to a read only variable @ " & curLineNo)
 		End If
 		LV (Asc (Right (value, 1))) = -1
@@ -2620,7 +2629,7 @@ Dim As String fileIns(127)
 Dim As String fileText
 Dim As Integer isEntering, room
 
-Print "msc v4.12.20261225 ~ ";
+Print "msc v4.13.20261225 ~ ";
 
 sclpParseAttrs
 
@@ -2862,6 +2871,12 @@ End If
 
 '' GENERATE INTERPRETER
 '' Only output conditions & actios for opcodes in AU and CU.
+
+' v=3: only the special variables which are read get code, not the plain
+' numbers which happen to be the same
+If outV = 3 Then
+	For i = 0 To 255: RV (i) = flagRead (i): Next i
+End If
 
 Print "Writing interpreter"
 
