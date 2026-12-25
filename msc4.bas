@@ -9,6 +9,7 @@
 Const SPECCY = 0
 Const CPC = 1
 Const GB = 2
+Const C64 = 3
 
 Const ENTERING_INDEX_OFFSET = 16
 Const PRESS_FIRE_INDEX_OFFSET = 17
@@ -28,6 +29,8 @@ Dim Shared As String aliases (128)
 Dim Shared As Integer curAliasIndex = 0
 
 Dim Shared As Integer AU (255), CU (255), LV (255), RV (255)
+Dim Shared As Integer flagRead (255)	' Flags read ($n) and expressions: RV without the plain numbers
+Dim Shared As Integer nestedAt			' TILE AT / BEH AT inside something which has its own (x, y)
 
 Dim Shared As Integer sectOffs (255)
 Dim Shared As UByte sectBinary (16383)
@@ -93,6 +96,7 @@ Declare Function v3100CheckAction (opcode As Integer) As Integer
 Declare Function v3100Variable (nm As String) As Integer
 Declare Function v3100Section () As Integer
 Declare Sub markFlagUse (inner As String)
+Declare Function c64ReadOnly (n As Integer) As Integer
 Declare Function v3100Command (cmd As String, scmd As String, ByRef code As String) As Integer
 
 Dim Shared As Integer itemSlot
@@ -570,6 +574,11 @@ Function getTextOffset (text As String) As String
 
 End Function
 
+Function hasAt (code As String) As Integer
+	' Is there a TILE AT or a BEH AT in this bytecode?
+	Return InStr (code, Chr (&HFF) & Chr (&HE8)) > 0 Or InStr (code, Chr (&HFF) & Chr (&HE7)) > 0
+End Function
+
 Function pVal (expresion As String) As String 
 	Dim As String subTokens(16)
 	Dim As Integer i
@@ -589,13 +598,15 @@ Function pVal (expresion As String) As String
 			result = Chr (&HFF) & Chr (&HE6) & getTextOffset (decodeSpaces (subTokens (1))) & _
 				getTextOffset (decodeSpaces (subTokens (2))) & _
 				getTextOffset (decodeSpaces (subTokens (3)))
-			RV (&HE6) = -1: SV (&HE6) = -1
+			RV (&HE6) = -1: SV (&HE6) = -1: flagRead (&HE6) = -1
 		ElseIf subTokens (0) = "TILE" Then  
 			result = Chr (&HFF) & Chr (&HE8) & pVal(subTokens (1)) & pVal (subTokens (2))
-			RV (&HE8) = -1: SV (&HE8) = -1
+			RV (&HE8) = -1: SV (&HE8) = -1: flagRead (&HE8) = -1
+			If hasAt (Mid (result, 3)) Then nestedAt = -1
 		ElseIf subTokens (0) = "BEH" Then 
 			result = Chr (&HFF) & Chr (&HE7) & pVal(subTokens (1)) & pVal (subTokens (2))
-			RV (&HE7) = -1: SV (&HE7) = -1
+			RV (&HE7) = -1: SV (&HE7) = -1: flagRead (&HE7) = -1
+			If hasAt (Mid (result, 3)) Then nestedAt = -1
 		Else 
 			reportError ("Wrong expresion @ " & curLineNo)
 			Return Chr (0)
@@ -610,6 +621,7 @@ Function pVal (expresion As String) As String
 			Return Chr (0)
 		End If
 		markFlagUse Right (expresion, Len (expresion) - 1)
+		If isNumber (Right (expresion, Len (expresion) - 1)) Then flagRead (Val (Right (expresion, Len (expresion) - 1))) = -1
 		Return Chr (&HFF) & pVal (Right (expresion, Len (expresion) - 1)) 
 	Else
 		If Len (expresion) = 0 Then
@@ -656,6 +668,9 @@ Function lVal (expresion As String) As String
 		value = lValR (Right (expresion, Len (expresion) - 1))
 		If v31 And Len (value) = 1 AndAlso v31ReadOnly (Asc (value)) Then
 			reportError ("That value can only be read in " & vName & " @ line " & curLineNo & ": " & curLine)
+		End If
+		If outT = C64 And Len (value) = 1 AndAlso c64ReadOnly (Asc (value)) Then
+			reportError ("Can't write to a read only variable @ " & curLineNo)
 		End If
 		LV (Asc (Right (value, 1))) = -1
 		Return value
@@ -767,6 +782,10 @@ End Function
 
 Function buildAction (bytecode As String) As String
 	If Len (bytecode) >= 1 Then
+		Select Case Asc (Left (bytecode, 1))
+			' (those which read an (x, y) and then something else)
+			Case &H20, &H21, &HE4: If hasAt (Mid (bytecode, 2)) Then nestedAt = -1
+		End Select
 		If v31 Then If Not v31CheckAction (Asc (Left (bytecode, 1))) Then Return ""
 		If v3100 Then If Not v3100CheckAction (Asc (Left (bytecode, 1))) Then Return ""
 		AU (Asc (Left (bytecode, 1))) = -1
@@ -2542,12 +2561,13 @@ Sub writeGrammar (fName As String)
 	Close #f
 End Sub
 
+#include "msc4c64.bas"			' target=c64: the Commodore 64's interpreter
 #include "msc4gb.bas"			' target=gb: the Game Boy's interpreter
 
 Sub usage
 	Print "usage:"
 	Print ""
-	Print "msc4.exe in=f1.spt[,f2.spt,...] v=3|3.1|4.X|4.5|4.6|4|5 target=cpc|zx|gb rooms=N [text=text.bin] [texts=texts.h] [textwidth=N]"
+	Print "msc4.exe in=f1.spt[,f2.spt,...] v=3|3.1|4.X|4.5|4.6|4|5 target=cpc|zx|gb|c64 rooms=N [text=text.bin] [texts=texts.h] [textwidth=N]"
 	Print "         [interpreter=msci.asm] [noindexed] [fastnpant] [jumptable]"
 	Print "         in is [a list of|the] input filename."
 	Print "           msc4 will generate a f.bin per input,"
@@ -2556,7 +2576,7 @@ Sub usage
 	Print "           a subset of the language with its own items; 4.X (or 4_X) is"
 	Print "           MK1 v4.x (4.0): v3.1's without its items, plus SWAP, RECHARGE;"
 	Print "           4.5 is v4.x's plus MK1 v4.5's sections, variables and commands"
-	Print "         target: is the target OM (zx or cpc; with v=3, gb: RGBDS assembly)"
+	Print "         target: is the target OM (zx or cpc; with v=3, gb: RGBDS assembly, c64: ca65 assembly)"
 	Print "         rooms: is the total of rooms in the map"
 	Print "         interpreter: for custom interpreter filename"
 	Print "         noindexed: if you are only using general sections (ANY, etc)"
@@ -2600,7 +2620,7 @@ Dim As String fileIns(127)
 Dim As String fileText
 Dim As Integer isEntering, room
 
-Print "msc v4.11.20261225 ~ ";
+Print "msc v4.12.20261225 ~ ";
 
 sclpParseAttrs
 
@@ -2706,12 +2726,13 @@ Select Case LCase (sclpGetValue ("v"))
 End Select
 outT = SPECCY: If sclpGetValue("target") = "cpc" Then outT = CPC
 If sclpGetValue("target") = "gb" Then outT = GB
+If sclpGetValue("target") = "c64" Then outT = C64
 noIndexed = (sclpGetValue("noindexed") <> "")
 fastNPant = (sclpGetValue("fastnpant") <> "")
 jumptable = (sclpGetValue("jumptable") <> "")
 banked = (sclpGetValue("banked") <> "")
 If v31 And (jumptable Or banked) Then Print "**ERROR** jumptable and banked are not available in " & vName: End 1
-If (v3100 Or outT = GB) And banked Then Print "**ERROR** banked is only for the ZX Spectrum's and the CPC's interpreter": End 1
+If (v3100 Or outT = GB Or outT = C64) And banked Then Print "**ERROR** banked is only for the ZX Spectrum's and the CPC's interpreter": End 1
 
 ' v=3_100 output=c: the interpreter is the engine's; msc-config.h and
 ' msc-scripts.h for it
@@ -2725,6 +2746,7 @@ If v3100 Then
 ElseIf LCase (sclpGetValue ("output")) = "c" Then
 	Print "**ERROR** output=c needs v=3_100": End 1
 End If
+If outT = C64 And outV <> 3 Then Print "**ERROR** target=c64 needs v=3": End 1
 If outT = GB And Not v3100 And outV <> 3 Then Print "**ERROR** target=gb needs v=3 (or v=3_100 output=c)": End 1
 
 allOpcodes = (sclpGetValue ("allopcodes") <> "")
@@ -2819,6 +2841,19 @@ End If
 		fOut = FreeFile
 		Open interpreterFn For Output As #fOut
 		generateInterpreter fOut
+		Close #fOut
+		Print "DONE!"
+		End 0
+	End If
+
+
+	If outT = C64 Then
+		c64Check
+		If errorCount > 0 Then Print "*** " & errorCount & " ERROR(S) FOUND! Not writing the interpreter. ***": End 1
+		Print "Writing interpreter"
+		fOut = FreeFile
+		Open interpreterFn For Output As #fOut
+		writeInterpreterC64 fOut
 		Close #fOut
 		Print "DONE!"
 		End 0
@@ -3026,8 +3061,12 @@ If RV(&HE2) Then writeAssemblyString fOut, "; ITEM_SELECTED RVALUE|cp  0xE2|jr  
 If RV(&HE4) Then writeAssemblyString fOut, "; TIMER RVALUE|cp  0xE4|jr  nz, rvb_set_timer_done|ld  a, (_timer_t)|ret|.rvb_set_timer_done"
 If RV(&HE5) Then writeAssemblyString fOut, "; LEVEL RVALUE|cp  0xE5|jr  nz, rvb_set_level_done|ld  a, (_level)|ret|.rvb_set_level_done"
 If RV(&HE9) Then writeAssemblyString fOut, "; PARAM RVALUE|cp  0xE9|jr  nz, rvb_set_script_param_done|ld  a, (_script_param)|ret|.rvb_set_script_param_done"
-If RV(&HE8) Then writeAssemblyString fOut, "; TILE AT EXPRESION RVALUE|cp 0xE8|jr  nz, rvb_set_script_tile_at_done|push bc|; Read two rvalues|call read_x_y|ld  a, (sc_x)|ld  c, a|ld  a, (sc_y)|call qtile_do|ld  a, l|pop bc|ret|.rvb_set_script_tile_at_done"
-If RV(&HE7) Then writeAssemblyString fOut, "; BEH AT EXPRESION RVALUE|cp 0xE7|jr  nz, rvb_set_script_beh_at_done|push bc|; Read two rvalues|call read_x_y|ld  a, (sc_x)|ld  c, a|ld  a, (sc_y)|call _attr_2|ld  a, l|pop bc|ret|.rvb_set_script_beh_at_done"
+' TILE AT / BEH AT as a parameter of something which is using sc_x, sc_y (they are
+' together): keep them. Only if the scripts do it
+Dim As String atPush, atPop
+If nestedAt Then atPush = "|; Inside something which uses sc_x, sc_y|ld  hl, (sc_x)|push hl": atPop = "|pop hl|ld  (sc_x), hl"
+If RV(&HE8) Then writeAssemblyString fOut, "; TILE AT EXPRESION RVALUE|cp 0xE8|jr  nz, rvb_set_script_tile_at_done|push bc" & atPush & "|; Read two rvalues|call read_x_y|ld  a, (sc_x)|ld  c, a|ld  a, (sc_y)|call qtile_do|ld  a, l" & atPop & "|pop bc|ret|.rvb_set_script_tile_at_done"
+If RV(&HE7) Then writeAssemblyString fOut, "; BEH AT EXPRESION RVALUE|cp 0xE7|jr  nz, rvb_set_script_beh_at_done|push bc" & atPush & "|; Read two rvalues|call read_x_y|ld  a, (sc_x)|ld  c, a|ld  a, (sc_y)|call _attr_2|ld  a, l" & atPop & "|pop bc|ret|.rvb_set_script_beh_at_done"
 If RV(&HE6) Then writeAssemblyString fOut, "; DIALOG EXPRESION RVALUE|cp 0xE6|jr  nz, rvb_set_script_dialog_done|; Read three addresses|call read_addr|ld  (_addr1), hl|call read_addr|ld  (_addr2), hl|call read_addr|ld  (_addr3), hl|; this is a C function in the engine:|call _run_dialog|; run dialog returns result in L|ld  a, l|ret|.rvb_set_script_dialog_done"
 
 writeAssemblyString fOut, "ld  d, 0|ld  e, a|ld  hl, _flags|add hl, de|ld  a, (hl)|ret"

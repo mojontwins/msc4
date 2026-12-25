@@ -9,6 +9,7 @@ changes are made here, and the copies follow.
 | --- | --- | --- |
 | [Churrera](https://github.com/mojontwins/Churrera) | `third_party/msc4` | `tools/third_party.py pull msc4` |
 | [mk1v3.100](https://github.com/mojontwins/mk1v3.100) | `msc4` | `src/utils/update-msc4.sh` / `.bat` |
+| [MK1_Tostadera](https://github.com/mojontwins/MK1_Tostadera) (C64) | none, as MK1v32 | `env/update-msc4.sh` / `.bat` |
 | [MK1v32](https://github.com/mojontwins/MK1v32) | none: only `msc4.exe`, in each game's `utils` | `env/update-msc4.sh` / `.bat` (gets this repository, builds it and copies the executable) |
 
 ## Building
@@ -20,7 +21,7 @@ fbc msc4.bas mtparser.bas cmdlineparser.bas mt5bitEsc.bas
 ```
 
 The `.bi` files and the other `.bas` go with them (`msc4.bas` includes
-`msc4v5.bas`, `msc4v3100.bas` and `msc4gb.bas`). The executable needs no other
+`msc4v5.bas`, `msc4v3100.bas`, `msc4gb.bas` and `msc4c64.bas`). The executable needs no other
 file: every interpreter is built into it. After rebuilding, copy the executable to the
 `utils/` of the games that use it and regenerate their interpreters and
 bytecode.
@@ -39,7 +40,7 @@ msc4 in=script.spt v=3 target=zx|cpc interpreter=msc4i.asm text=text.bin [option
 | `in=` | The script, or several separated by commas (one shared interpreter, one bytecode file each) |
 | `v=3` | MK1 v3.2 |
 | `v=3_100 output=c` | MK1 v3.100 (below) |
-| `target=` | `zx` or `cpc`; `gb`: the Game Boy (below) |
+| `target=` | `zx` or `cpc`; `gb`: the Game Boy, `c64`: the Commodore 64 (below) |
 | `rooms=` | Number of screens (the `ROOMS =` directive does the same) |
 | `text=` | The text pool for `TEXT BOX` / `DIALOG` |
 | `interpreter=` | The generated interpreter |
@@ -92,6 +93,14 @@ tools/tpl2bi targets/gb.tpl targets/gb.bi gb
 ```
 
 and build msc4 again. `template=file` uses another template, without building.
+
+## The Commodore 64: `v=3 target=c64`
+
+An interpreter in 6502 assembly (ca65), for MK1 Tostadera: `msc4c64.bas`. The
+language, the bytecode and the texts are v3.2's, as in ZX and CPC. MK1v6's
+commands and variables are errors, and so is writing to `TX`, `TY`, `TN`,
+`HOTSPOT` or `EN_N`. `banked` is not available. Its tests are in
+MK1_Tostadera (`test/run.py`), which runs the interpreter in a C64.
 
 ## Testing
 
