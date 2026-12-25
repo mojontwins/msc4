@@ -86,6 +86,15 @@ Dim Shared As Integer errorCount = 0
 Dim Shared As TypeSubroutineInfo subInfo (128)
 Dim Shared As Integer subInfoIdx = 0
 
+'' CALL: the SUB's address is filled in when the index is written, so a SUB
+'' can be called before it is defined. Where each CALL's address goes: in
+'' the section being parsed (secFix*: offset in sectionCode) and, once the
+'' section is in sectBinary, there (fix*: offset in sectBinary).
+Dim Shared As String pendingCallName
+Dim Shared As String secFixName (255), fixName (1023)
+Dim Shared As Integer secFixOff (255), fixPos (1023)
+Dim Shared As Integer secFixCount, fixCount
+
 Sub reportError (msg As String)
 	errorCount = errorCount + 1
 	Print "*** ERROR: " & msg
@@ -1330,10 +1339,10 @@ Function processCommand (linea As String) As String
 			Else
 				indexSize = ENTERING_INDEX_OFFSET + maxPants * 2
 			End If
-			subBinIndex = getSubAddressByName (tokens (1)) + indexSize * 2
-
-			If subBinIndex > -1 Then
-				code = buildAction (Chr (&HF4) & Chr(subBinIndex And &HFF) & Chr (subBinIndex \ 256))				
+			' The address (LSB MSB) is filled in by resolveCalls
+			If tokens (1) <> "" Then
+				code = buildAction (Chr (&HF4) & Chr (0) & Chr (0))
+				If code <> "" Then pendingCallName = tokens (1)
 			Else
 				syntaxError
 			End If
@@ -1499,7 +1508,17 @@ Function processCurrentSection (fIn As Integer) As String
 				If lastCommandWasTerminator Then
 					Print "Warning! unreachable code @ " & curLineNo
 				End If
+				pendingCallName = ""
+				Dim As Integer before = Len (clausule)
 				clausule = clausule & processCommand (linea)
+				If pendingCallName <> "" Then
+					' Its LSB in the section: what is there already, the clause's
+					' length byte, what the clause has before it, the opcode
+					secFixName (secFixCount) = pendingCallName
+					secFixOff (secFixCount) = Len (sectionCode) + 1 + before + 1
+					secFixCount = secFixCount + 1
+					pendingCallName = ""
+				End If
 
 			ElseIf Left (linea, 1) <> "#" Then 
 				wrong = -1: terminado = -1
@@ -1536,11 +1555,36 @@ End Function
 Sub writeToSectBinary (section As String)
 	Dim As Integer i 
 
+	For i = 0 To secFixCount - 1
+		fixName (fixCount) = secFixName (i)
+		fixPos (fixCount) = sectBinIdx + secFixOff (i)
+		fixCount = fixCount + 1
+	Next i
+	secFixCount = 0
+
 	For i = 1 To Len (section) 	
 		sectBinary (sectBinIdx) = Asc (Mid (section, i, 1))
 		sectBinIdx = sectBinIdx + 1
 	Next i
 End Sub 
+
+' The CALLs' addresses, once the index is written: the SUB's offset in the
+' bytecode, after the index (indexSize entries) of the script (or level)
+' that starts at mainBinary (binBase)
+Sub resolveCalls (binBase As Integer, indexSize As Integer)
+	Dim As Integer i, a
+	For i = 0 To fixCount - 1
+		a = getSubAddressByName (fixName (i))
+		If a < 0 Then
+			reportError ("Unknown SUB " & fixName (i))
+			a = 0
+		End If
+		a = a + indexSize * 2
+		mainBinary (binBase + indexSize * 2 + fixPos (i)) = a And &HFF
+		mainBinary (binBase + indexSize * 2 + fixPos (i) + 1) = a \ 256
+	Next i
+	fixCount = 0: secFixCount = 0
+End Sub
 
 Sub WriteToMainBin (b As uByte)
 	mainBinary (mainBinIdx) = b
@@ -1567,6 +1611,7 @@ Sub mk2FinishLevel ()
 	For i = 0 To sectBinIdx - 1
 		WriteToMainBin sectBinary (i)
 	Next i
+	resolveCalls mk2LevelOffs (mk2Levels), indexSize
 	Print "Level " & mk2Levels & ": " & (mainBinIdx - mk2LevelOffs (mk2Levels)) & " bytes"
 	mk2Levels = mk2Levels + 1
 	sectBinIdx = 0
@@ -1585,6 +1630,8 @@ Sub processScript (fIn As Integer)
 	Dim As Integer indexSize
 
 	sectBinIdx = 0
+	subInfoIdx = 0
+	fixCount = 0: secFixCount = 0
 	
 	For i = 0 To uBound (sectOffs)
 		sectOffs (i) = -1
@@ -1848,6 +1895,8 @@ Sub processScript (fIn As Integer)
 	Next i
 
 	Print "Bytecode section: " & sectBinIdx & " bytes"
+
+	resolveCalls 0, indexSize
 
 End Sub
 
@@ -2449,7 +2498,7 @@ Dim As String fileIns(127)
 Dim As String fileText
 Dim As Integer isEntering, room
 
-Print "msc v4.8.20261111 ~ ";
+Print "msc v4.9.20261225 ~ ";
 
 sclpParseAttrs
 
@@ -2735,7 +2784,7 @@ If CU(&H22) Then writeAssemblyString fOut, ";; OPCODE 0x22|;; IF PLAYER IN_Y (Y1
 If CU(&H23) Then writeAssemblyString fOut, ";; OPCODE 0x23|;; IF PLAYER AT (X, Y)|cp  0x23|jr  nz, copcode_23_end|.opcode23|;; (gpx + 8) >> 4 != X -> exit|ld  a, (_tpx)|ld  c, a|call read_vbyte|cp  c|jp  nz, skip_clausule|;; (gpy + 8) >> 4 != Y -> exit|ld  a, (_tpy)|ld  c, a|call read_vbyte|cp  c|jp  nz, skip_clausule|jp  script_clausule|.copcode_23_end"
 	If CU(&H24) Then writeAssemblyString fOut, ";; OPCODE 0x24|;; IF PLAYER FALLING (vy > 0 and not possee)|cp  0x24|jr  nz, copcode_24_end|.copcode_24|ld  hl, (_player + 8) 	; player.vy|ld  a, h|and 0x80|jp  nz, copcode_24_false	; vy < 0|ld  a, l|or  a|jp  nz, copcode_24_moving|ld  a, h|or  a|jp  z, copcode_24_false	; vy == 0|.copcode_24_moving|ld  a, (_player + 26) 	; player.possee|or  a|jp  nz, skip_clausule	; standing on something|jp  script_clausule|.copcode_24_false|jp  skip_clausule|.copcode_24_end"
 	If CU(&H25) Then writeAssemblyString fOut, ";; OPCODE 0x25|;; IF PLAYER NOT FALLING (vy <= 0 or possee)|cp  0x25|jr  nz, copcode_25_end|.copcode_25|ld  a, (_player + 26) 	; player.possee|or  a|jp  nz, script_clausule	; standing on something|ld  hl, (_player + 8) 	; player.vy|ld  a, h|and 0x80|jp  nz, script_clausule	; vy < 0|ld  a, l|or  a|jp  nz, skip_clausule	; vy > 0|ld  a, h|or  a|jp  nz, skip_clausule	; vy > 0|jp  script_clausule	; vy == 0|.copcode_25_end"
-If CU(&H26) Then writeAssemblyString fOut, ";; OPCODE 0x26|;; PLAYER_STILL|cp  0x26|jr  nz, copcode_26_end|.copcode_26|ld  a, (_player + 6) 	; player.vx LSB|ld  hl, (_player + 7)	; player.vx MSB|or  (hl)|ld  hl, (_player + 8) 	; player.vy LSB|or  (hl)|ld  hl, (_player + 9) 	; player.vy MSB|or  (hl)|jp  nz, skip_clausule|jp  script_clausule|.copcode_26_end"
+If CU(&H26) Then writeAssemblyString fOut, ";; OPCODE 0x26|;; PLAYER_STILL|cp  0x26|jr  nz, copcode_26_end|.copcode_26|ld  a, (_player + 6) 	; player.vx LSB|ld  hl, _player + 7	; player.vx MSB|or  (hl)|ld  hl, _player + 8 	; player.vy LSB|or  (hl)|ld  hl, _player + 9 	; player.vy MSB|or  (hl)|jp  nz, skip_clausule|jp  script_clausule|.copcode_26_end"
 	If CU(&HF0) Then writeAssemblyString fOut, ";; OPCODE 0xF0|;; TRUE|cp  0xf0|jr  nz, copcode_F0_end|.copcode_F0|jp  script_clausule|.copcode_F0_end"
 ' (removed: dead opcode; TILE AT / BEH AT are expressions now)
 ' (removed: dead opcode; TILE AT / BEH AT are expressions now)
@@ -2807,7 +2856,7 @@ If RV(&HF8) Then writeAssemblyString fOut, "; TX RVALUE|cp  0xF8|jr  nz, rvb_set
 If RV(&HF7) Then writeAssemblyString fOut, "; TY RVALUE|cp  0xF7|jr  nz, rvb_set_ty_done|ld  a, (_tpy)|ret|.rvb_set_ty_done"
 If RV(&HF6) Then writeAssemblyString fOut, "; TN RVALUE|cp  0xF6|jr  nz, rvb_set_tile_done|ld  a, (_tqt)|ret|.rvb_set_tile_done"
 If RV(&HF5) Then writeAssemblyString fOut, "; HOTSPOT RVALUE|cp  0xF5|jr  nz, rvb_set_hotspot_done|ld  a, (_hotspot_t)|ret|.rvb_set_hotspot_done"
-If RV(&HF0) Then writeAssemblyString fOut, "; HIDE_HOTSPOTS RVALUE|cp  0xF0|jr  nz, rvb_set_hide_hotspots_done|ld  a, (_scenery_info + 0)|ret|.rvb_set_set_hide_hotspots"
+If RV(&HF0) Then writeAssemblyString fOut, "; HIDE_HOTSPOTS RVALUE|cp  0xF0|jr  nz, rvb_set_hide_hotspots_done|ld  a, (_scenery_info + 0)|ret|.rvb_set_hide_hotspots_done"
 If RV(&HEF) Then writeAssemblyString fOut, "; DONT_MAKE_FANTIES RVALUE|cp  0xEF|jr  nz, rvb_set_dont_make_fanties_done|ld  a, (_scenery_info + 1)|ret|.rvb_set_dont_make_fanties_done"
 If RV(&HEE) Then writeAssemblyString fOut, "; EN_T RVALUE|cp  0xEE|jr  nz, rvb_set_en_t_done|ld  a, (__en_t)|ret|.rvb_set_en_t_done"
 If RV(&HED) Then writeAssemblyString fOut, "; EN_N RVALUE|cp  0xED|jr  nz, rvb_set_en_n_done|ld  a, (_enit)|ret|.rvb_set_en_n_done"
@@ -2825,7 +2874,7 @@ If RV(&HE6) Then writeAssemblyString fOut, "; DIALOG EXPRESION RVALUE|cp 0xE6|jr
 
 writeAssemblyString fOut, "ld  d, 0|ld  e, a|ld  hl, _flags|add hl, de|ld  a, (hl)|ret"
 writeAssemblyString fOut, ".read_x_y|call read_vbyte|ld  (sc_x), a|call read_vbyte|ld  (sc_y), a|ret"
-IF AU(&HE6) Or AU(&H70) Or RV(&HE6) Or RV(&H70) Then writeAssemblyString fOut, ".read_addr|call read_byte|ld  c, a|call read_byte|ld  h, a|ld  l, c|ret"
+IF AU(&HE6) Or AU(&H70) Or AU(&HF4) Or RV(&HE6) Or RV(&H70) Then writeAssemblyString fOut, ".read_addr|call read_byte|ld  c, a|call read_byte|ld  h, a|ld  l, c|ret"
 writeAssemblyString fOut, ";; Read flag index and value, returns pointer in HL and value in A.|.read_i_v|call read_vbyte  		; Read flag index|ld  c, a|call read_vbyte 		; Read value|ld  (sc_y), a"
 writeAssemblyString fOut, "ld  a, c  				; C = flag index"
 If LV(&HFE) Then writeAssemblyString fOut, "; NPANT LVALUE|cp  0xFE|jr  nz, riv_set_n_pant_done|ld  hl, _n_pant|jr  read_i_v_cont|.riv_set_n_pant_done"
