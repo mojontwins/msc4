@@ -1773,6 +1773,9 @@ Sub processScript (fIn As Integer)
 				' Subroutines are added to the main binary in order, 
 				' their base address remembered and used in `call` commands.
 
+				' The name whole: here "_" is not a separator (as in CALL)
+				parseTokenizeString lcase (linea), tokens (), ",()[]", "#"
+
 				If tokens (1) <> "" Then
 
 					Print "Adding Sub " & tokens (1) & " @ " & sectBinIdx
@@ -2597,7 +2600,7 @@ Dim As String fileIns(127)
 Dim As String fileText
 Dim As Integer isEntering, room
 
-Print "msc v4.10.20261225 ~ ";
+Print "msc v4.11.20261225 ~ ";
 
 sclpParseAttrs
 
