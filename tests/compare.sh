@@ -46,6 +46,7 @@ for s in "$HERE/all/all.spt" "$@"; do
 		v=3 target=gb rooms=60 jumptable
 		v=3 target=c64 rooms=60
 		v=3 target=c64 rooms=60 jumptable
+		v=3 target=zx81
 		v=3_100 output=c rooms=60
 		v=3_100 output=c rooms=60 textwidth=18
 		v=3_100 output=c rooms=60 textres

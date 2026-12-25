@@ -10,6 +10,7 @@ changes are made here, and the copies follow.
 | [Churrera](https://github.com/mojontwins/Churrera) | `third_party/msc4` | `tools/third_party.py pull msc4` |
 | [mk1v3.100](https://github.com/mojontwins/mk1v3.100) | `msc4` | `src/utils/update-msc4.sh` / `.bat` |
 | [MK1_Tostadera](https://github.com/mojontwins/MK1_Tostadera) (C64) | none, as MK1v32 | `env/update-msc4.sh` / `.bat` |
+| [MK1_81](https://github.com/mojontwins/MK1_81) (ZX81) | `msc4`, a submodule, and its executables in `src/utils` | `tools/update_msc4.sh` |
 | [MK1v32](https://github.com/mojontwins/MK1v32) | none: only `msc4.exe`, in each game's `utils` | `env/update-msc4.sh` / `.bat` (gets this repository, builds it and copies the executable) |
 
 ## Building
@@ -21,7 +22,7 @@ fbc msc4.bas mtparser.bas cmdlineparser.bas mt5bitEsc.bas
 ```
 
 The `.bi` files and the other `.bas` go with them (`msc4.bas` includes
-`msc4v5.bas`, `msc4v3100.bas`, `msc4gb.bas` and `msc4c64.bas`). The executable needs no other
+`msc4v5.bas`, `msc4v3100.bas`, `msc4gb.bas`, `msc4c64.bas` and `msc4zx81.bas`). The executable needs no other
 file: every interpreter is built into it. After rebuilding, copy the executable to the
 `utils/` of the games that use it and regenerate their interpreters and
 bytecode.
@@ -40,7 +41,7 @@ msc4 in=script.spt v=3 target=zx|cpc interpreter=msc4i.asm text=text.bin [option
 | `in=` | The script, or several separated by commas (one shared interpreter, one bytecode file each) |
 | `v=3` | MK1 v3.2 |
 | `v=3_100 output=c` | MK1 v3.100 (below) |
-| `target=` | `zx` or `cpc`; `gb`: the Game Boy, `c64`: the Commodore 64 (below) |
+| `target=` | `zx` or `cpc`; `gb`: the Game Boy, `c64`: the Commodore 64, `zx81`: the ZX81 (below) |
 | `rooms=` | Number of screens (the `ROOMS =` directive does the same) |
 | `text=` | The text pool for `TEXT BOX` / `DIALOG` |
 | `interpreter=` | The generated interpreter |
@@ -128,6 +129,29 @@ They are documented in the MK1v6 repository's `docs/`.
 | Inventory (`inventario.md`) | `IF ITEM t`, `IF SEL_ITEM t`, `SET ITEM t`, `SET ITEM s = t`, `REMOVE ITEM t`, `SLOT_SELECTED`, `ITEM_SELECTED`, section `INVENTORY FULL` (9) | conditions `0x40`, `0x41`; `0x75`-`0x77`; variables `0xE3`, `0xE2` |
 | Containers, storage (`inventario.md`) | `ADD CONTAINER f, x, y` (and `ADD_CONTAINER`), `STORAGE` | `0x78`, `0x79` |
 | Text and menus (`interfaz.md`) | `TEXT n` (text pool with speakers), `SPEAKER n`, `MENU $f` / `OPTION "..." [IF $g]` / `END MENU`, `REDRAW` | `0x7A`-`0x7D` |
+
+## The ZX81: `v=3 target=zx81`
+
+    msc4 in=script.spt v=3 target=zx81 interpreter=msc.h
+
+For MTE MK1_81 (z88dk 1.10, 16K). It writes one header, `msc.h`, with the
+interpreter, the bytecode and the texts. `msc4zx81.bas` has all of it. The
+bytecode is v3.2's, but there is no index: a table has the sections which are
+in the script, 3 bytes each. `rooms=` is not needed, and only one script may
+be given.
+
+It has v3.2's language, with these differences:
+
+| | |
+| --- | --- |
+| Not available (errors) | `SOUND`, `TEXT` (there is `TEXT BOX`), `DIALOG`, `HIDE_HOTSPOTS`, `DONT_MAKE_FANTIES`, and MK1v6's |
+| Added, as in MK1 v3.100 | Section `TILE PUSHED`, and `MOVED_TILE`, `MOVED_X`, `MOVED_Y`. `ON` before any section |
+| `PX`, `PY`, `EN_X`, `EN_Y`, `IN_X`, `IN_Y` | In characters, not pixels: a tile is 4. `WARP TO` takes tiles, as always |
+| `TEXT WIDTH` | 28 at most |
+
+`msc.h` also says what the script uses (`MSC_ENTERING`, `MSC_PRESS_FIRE`,
+`MSC_KILLS_ENEMY`, `MSC_WARPS`, `MSC_TEXT_WIDTH`...), so that the engine
+leaves out the rest.
 
 ## MK1 v3.1 (`v=3.1` or `v=3_1`)
 
