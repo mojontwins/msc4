@@ -2646,7 +2646,7 @@ Dim As String fileIns(127)
 Dim As String fileText
 Dim As Integer isEntering, room
 
-Print "msc v4.13.20261225 ~ ";
+Print "msc v4.14.20261226 ~ ";
 
 sclpParseAttrs
 
