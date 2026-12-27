@@ -321,3 +321,137 @@ Sub writeInterpreterZX81 (fOut As Integer)
 
 	Print #fOut, "#endasm"
 End Sub
+
+' v=3 target=zx81 grammar=file: the language, as JSON, for editors. It has what
+' v=3.1's has, and directives: what goes outside of the sections. x, y are always
+' tiles, but for IN_X and IN_Y
+
+Dim Shared As Integer z81More
+
+Sub z81List (nm As String)
+	z81More = 0
+	Print #z81Out, Chr (9, 34) & nm & Chr (34) & ": ["
+End Sub
+
+Sub z81ListEnd (last As Integer = 0)
+	Print #z81Out, ""
+	Print #z81Out, Chr (9) & "]" & IIf (last, "", ",")
+End Sub
+
+Sub z81Item (syntax As String, help As String)
+	Dim As Integer i
+	Dim As String s
+
+	For i = 1 To Len (syntax)
+		s = s & IIf (Mid (syntax, i, 1) = Chr (34), "\", "") & Mid (syntax, i, 1)
+	Next i
+	Print #z81Out, IIf (z81More, "," & Chr (10), "") & Chr (9, 9) & "{ ""syntax"": """ & s & """, ""help"": """ & help & """ }";
+	z81More = -1
+End Sub
+
+Sub z81VarItem (nm As String, n As Integer, writable As Integer, help As String)
+	Print #z81Out, IIf (z81More, "," & Chr (10), "") & Chr (9, 9) & "{ ""name"": """ & nm & """, ""flag"": " & n & ", ""writable"": " & IIf (writable, "true", "false") & ", ""help"": """ & help & """ }";
+	z81More = -1
+End Sub
+
+Sub writeGrammarZX81 (fName As String)
+	z81Out = FreeFile
+	If Open (fName For Output As #z81Out) Then Print "**ERROR** can't write " & fName: End 1
+
+	Print #z81Out, "{"
+	Print #z81Out, Chr (9) & """mode"": ""3 zx81"", ""comment"": ""#"", ""keywords"": [""IF"", ""THEN"", ""END""],"
+	Print #z81Out, Chr (9) & """values"": ""a number from 0 to 254, $n (a flag), $$n (the flag whose number is in flag n), %ALIAS, a variable, or an expression"","
+
+	z81List "directives"
+	z81Item "ALIAS %NAME = n", "A name for flag n."
+	z81Item "TEXT WIDTH = n", "Letters per line of the text boxes: 28 at most, and 24 if you say nothing."
+	z81Item "ITEM SLOT = n", "Flag n has the item the player carries (GET ITEM)."
+	z81Item "ITEM EMPTY = n", "What the item slot has when it is empty."
+	z81ListEnd
+
+	z81List "sections"
+	z81Item "ENTERING GAME", "Once, when a game starts, before the first room."
+	z81Item "ENTERING ANY", "Every time a room has been drawn, before ENTERING SCREEN n."
+	z81Item "ENTERING SCREEN n", "Room n has been drawn. Several may share it: ENTERING SCREEN 1, 4."
+	z81Item "PRESS FIRE AT ANY", "The script key (BUTTON_SCRIPT), before PRESS FIRE AT SCREEN n."
+	z81Item "PRESS FIRE AT SCREEN n", "The same, in room n."
+	z81Item "PLAYER GOT SOMETHING", "An object, key or refill. HOTSPOT says which."
+	z81Item "PLAYER KILLS ENEMY", "Every enemy killed. EN_T is its type and EN_N its number."
+	z81Item "ENEMY TOUCHED", "An enemy hits the player. Once for each collision."
+	z81Item "SPECIAL TILE TOUCHED", "The middle of the player is in a tile with behaviour 128. In every step."
+	z81Item "TILE PUSHED", "A box has moved (PLAYER_PUSH_BOXES). MOVED_X, MOVED_Y and MOVED_TILE say where."
+	z81Item "SUB name", "Commands to run from other places, with CALL name."
+	z81ListEnd
+
+	z81List "conditions"
+	z81Item "IF $f = v", "Flag f is v. Both sides can be any value."
+	z81Item "IF $f <> v", "Flag f is not v."
+	z81Item "IF $f < v", "Flag f is less than v."
+	z81Item "IF $f > v", "Flag f is more than v."
+	z81Item "IF $f <= v", "Flag f is v or less."
+	z81Item "IF $f >= v", "Flag f is v or more."
+	z81Item "IF NPANT = n", "The player is in room n."
+	z81Item "IF PLAYER TOUCHES x, y", "The middle of the player is in tile x, y."
+	z81Item "IF PLAYER IN_X x1, x2", "The player is between characters x1 and x2, both included. A tile is 4."
+	z81Item "IF PLAYER IN_Y y1, y2", "The player is between characters y1 and y2, both included. A tile is 4."
+	z81Item "IF PLAYER FALLING", "The player is going down."
+	z81Item "IF PLAYER NOT FALLING", "The player is not going down."
+	z81Item "IF PLAYER STILL", "The player is not moving."
+	z81Item "IF TRUE", "Always."
+	z81ListEnd
+
+	z81List "commands"
+	z81Item "$f = v", "Flag f (or a variable that can be changed) takes the value v."
+	z81Item "INC $f v", "Adds v to flag f, or to a variable."
+	z81Item "DEC $f v", "Takes v from flag f, or from a variable."
+	z81Item "SET TILE x, y = t", "Tile t at x, y, with its behaviour, until the room is entered again."
+	z81Item "SET BEH x, y = b", "Behaviour b at x, y. It looks the same."
+	z81Item "PRINT TILE x, y = t", "Draws tile t at x, y. It behaves the same."
+	z81Item "DECOS", "Many tiles, in less bytes: then a line x, y, t for each, and END."
+	z81Item "GET ITEM SET $f", "If the item slot is empty, takes the tile where the player is and sets flag f to 1."
+	z81Item "WARP TO n, x, y", "The player goes to room n, tile x, y."
+	z81Item "TEXT BOX ""...""", "Shows the text until a key is pressed. A | starts a new line."
+	z81Item "SHOW", "Draws the changes now."
+	z81Item "PAUSE n", "Waits n pictures, 50 or 60 per second."
+	z81Item "RECHARGE", "Full life."
+	z81Item "EXTERN n, m", "Calls do_extern_action (n, m), in custom.h."
+	z81Item "CALL name", "Runs SUB name."
+	z81Item "BREAK", "Ends the section, or the SUB."
+	z81Item "RERUN v", "Starts the section again, with PARAM = v."
+	z81Item "WIN GAME", "The game is won."
+	z81Item "GAME OVER", "The game is lost."
+	z81ListEnd
+
+	z81List "expressions"
+	z81Item "TILE AT x, y", "The tile of the room at x, y."
+	z81Item "BEH AT x, y", "The behaviour of the tile at x, y."
+	z81Item "EMPTY", "What the item slot has when it is empty."
+	z81ListEnd
+
+	Print #z81Out, Chr (9) & """blocks"": [{ ""start"": [""DECOS"", ""DECORATIONS""], ""line"": ""x, y, t"", ""end"": [""END""], ""help"": ""Tile t at x, y."" }],"
+
+	z81List "variables"
+	z81VarItem "NPANT", &HFE, -1, "The room."
+	z81VarItem "OPANT", &HEA, 0, "The room which is drawn. In ENTERING, the same as NPANT."
+	z81VarItem "PX", &HFD, -1, "The player, in characters from the left. A tile is 4."
+	z81VarItem "PY", &HFC, -1, "The player, in characters from the top. A tile is 4."
+	z81VarItem "TX", &HF8, 0, "Tile column where the middle of the player is."
+	z81VarItem "TY", &HF7, 0, "Tile row where the middle of the player is."
+	z81VarItem "TN", &HF6, 0, "The tile there."
+	z81VarItem "LIFE", &HF9, -1, "The life."
+	z81VarItem "OBJS", &HFA, -1, "The objects."
+	z81VarItem "KILLED", &HFB, -1, "The enemies killed."
+	z81VarItem "HOTSPOT", &HF5, 0, "The last thing got: 1 object, 2 key, 3 refill."
+	z81VarItem "EN_T", &HEE, -1, "The type of the enemy, in the sections about them."
+	z81VarItem "EN_N", &HED, 0, "Its number, 0 to 2."
+	z81VarItem "EN_X", &HEC, -1, "The enemy, in characters from the left."
+	z81VarItem "EN_Y", &HEB, -1, "The enemy, in characters from the top."
+	z81VarItem "MOVED_X", &HF3, 0, "Tile column where the box is now, in TILE PUSHED."
+	z81VarItem "MOVED_Y", &HF2, 0, "Tile row where the box is now, in TILE PUSHED."
+	z81VarItem "MOVED_TILE", &HF4, 0, "The tile that the box has covered."
+	z81VarItem "PARAM", &HE9, -1, "The value of RERUN. 255 if the section was not run again."
+	z81ListEnd -1
+
+	Print #z81Out, "}"
+	Close #z81Out
+End Sub

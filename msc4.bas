@@ -2631,7 +2631,8 @@ Sub usage
 	Print ""
 	Print "msc4.exe v=3.1 grammar=lang.json"
 	Print "         writes the language of the mode (sections, conditions, commands,"
-	Print "         variables) as JSON, for editors: v=3.1, 4.X, 4.5 and 5.X."
+	Print "         variables) as JSON, for editors: v=3.1, 4.X, 4.5 and 5.X,"
+	Print "         and v=3 target=zx81."
 End Sub
 
 '' Interfaz
@@ -2646,7 +2647,7 @@ Dim As String fileIns(127)
 Dim As String fileText
 Dim As Integer isEntering, room
 
-Print "msc v4.14.20261226 ~ ";
+Print "msc v4.15.20261227 ~ ";
 
 sclpParseAttrs
 
@@ -2666,6 +2667,11 @@ End Select
 ' grammar=file (with v): the language, for editors; nothing is compiled
 If sclpGetValue ("grammar") <> "" Then
 	Select Case LCase (sclpGetValue ("v"))
+		Case "3"
+			If LCase (sclpGetValue ("target")) <> "zx81" Then Print "**ERROR** v=3 grammar= is only available for target=zx81": End 1
+			writeGrammarZX81 sclpGetValue ("grammar")
+			Print "wrote the grammar of MTE MK1_81 to " & sclpGetValue ("grammar")
+			End 0
 		Case "3.1", "3_1", "31"
 			writeGrammar sclpGetValue ("grammar")
 			Print "wrote the grammar of MK1 v3.1 to " & sclpGetValue ("grammar")
@@ -2695,7 +2701,7 @@ If sclpGetValue ("grammar") <> "" Then
 			Print "wrote the grammar of MTE MK1 v5 to " & sclpGetValue ("grammar")
 			End 0
 		Case Else
-			Print "**ERROR** grammar= is only available for v=3.1, v=4.X, v=4.5 and v=5.X"
+			Print "**ERROR** grammar= is only available for v=3 target=zx81, v=3.1, v=4.X, v=4.5 and v=5.X"
 			End 1
 	End Select
 End If

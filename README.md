@@ -153,6 +153,10 @@ It has v3.2's language, with these differences:
 `MSC_KILLS_ENEMY`, `MSC_WARPS`, `MSC_TEXT_WIDTH`...), so that the engine
 leaves out the rest.
 
+`msc4 v=3 target=zx81 grammar=lang.json` writes its language as JSON for
+editors, as `v=3.1`'s (below), and with `directives`: what goes outside of the
+sections. The Churrera '81's script editor uses it.
+
 ## MK1 v3.1 (`v=3.1` or `v=3_1`)
 
 MK1 v3.1 was the first engine with a script. Instead of its old compiler,
