@@ -22,7 +22,7 @@ fbc msc4.bas mtparser.bas cmdlineparser.bas mt5bitEsc.bas
 ```
 
 The `.bi` files and the other `.bas` go with them (`msc4.bas` includes
-`msc4v5.bas`, `msc4v3100.bas`, `msc4gb.bas`, `msc4c64.bas` and `msc4zx81.bas`). The executable needs no other
+`msc4v5.bas`, `msc4v3100.bas`, `msc4gb.bas`, `msc4c64.bas`, `msc4zx81.bas` and `msc4v32.bas`). The executable needs no other
 file: every interpreter is built into it. After rebuilding, copy the executable to the
 `utils/` of the games that use it and regenerate their interpreters and
 bytecode.
@@ -205,7 +205,9 @@ mode as JSON and compiles nothing: its sections, conditions, commands and
 expressions (each one as `syntax`, with its arguments in small letters, and
 `help`), and its special variables (`name`, `flag`, `writable`). Editors
 (the Churrera's script editor) take their highlighting and completion from
-it, so they always know what msc4 takes. Only `v=3.1` for now.
+it, so they always know what msc4 takes. Every mode with a `v=` of its own
+has it, but MK1 v3.100; `v=3 grammar=lang.json` is MK1 v3.2's, with
+`directives` as the ZX81's.
 
 **The interpreter.** `v=3.1` writes one header for the engine (z88dk
 1.10), `msc.h` (or `interpreter=`): the bytecode (`msc_bytecode`) and an

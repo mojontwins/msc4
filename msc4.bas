@@ -2589,6 +2589,7 @@ End Sub
 #include "msc4c64.bas"			' target=c64: the Commodore 64's interpreter
 #include "msc4gb.bas"			' target=gb: the Game Boy's interpreter
 #include "msc4zx81.bas"			' target=zx81: the ZX81's interpreter
+#include "msc4v32.bas"			' v=3 grammar=: MK1 v3.2's language
 
 Sub usage
 	Print "usage:"
@@ -2647,7 +2648,7 @@ Dim As String fileIns(127)
 Dim As String fileText
 Dim As Integer isEntering, room
 
-Print "msc v4.15.20261227 ~ ";
+Print "msc v4.16.20261230 ~ ";
 
 sclpParseAttrs
 
@@ -2668,9 +2669,17 @@ End Select
 If sclpGetValue ("grammar") <> "" Then
 	Select Case LCase (sclpGetValue ("v"))
 		Case "3"
-			If LCase (sclpGetValue ("target")) <> "zx81" Then Print "**ERROR** v=3 grammar= is only available for target=zx81": End 1
-			writeGrammarZX81 sclpGetValue ("grammar")
-			Print "wrote the grammar of MTE MK1_81 to " & sclpGetValue ("grammar")
+			Select Case LCase (sclpGetValue ("target"))
+				Case "zx81"
+					writeGrammarZX81 sclpGetValue ("grammar")
+					Print "wrote the grammar of MTE MK1_81 to " & sclpGetValue ("grammar")
+				Case "", "zx", "cpc"
+					writeGrammarV32 sclpGetValue ("grammar")
+					Print "wrote the grammar of MK1 v3.2 to " & sclpGetValue ("grammar")
+				Case Else
+					Print "**ERROR** v=3 grammar= is only available for target=zx, cpc or zx81"
+					End 1
+			End Select
 			End 0
 		Case "3.1", "3_1", "31"
 			writeGrammar sclpGetValue ("grammar")
@@ -2701,7 +2710,7 @@ If sclpGetValue ("grammar") <> "" Then
 			Print "wrote the grammar of MTE MK1 v5 to " & sclpGetValue ("grammar")
 			End 0
 		Case Else
-			Print "**ERROR** grammar= is only available for v=3 target=zx81, v=3.1, v=4.X, v=4.5 and v=5.X"
+			Print "**ERROR** grammar= is only available for v=3, v=3.1, v=4.X, v=4.5 and v=5.X"
 			End 1
 	End Select
 End If
